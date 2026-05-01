@@ -177,6 +177,8 @@ Widget cartIconWithBadge(BuildContext context) {
 // ─────────────────────────────────────────────────────────────────────────────
 // HOME TAB
 // ─────────────────────────────────────────────────────────────────────────────
+// home_tab.dart — Updated with Featured, Trending & Sale sections
+
 class HomeTab extends StatefulWidget {
   const HomeTab({super.key});
 
@@ -217,7 +219,6 @@ class _HomeTabState extends State<HomeTab> {
     );
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    // final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -255,7 +256,14 @@ class _HomeTabState extends State<HomeTab> {
                     ],
                   ),
                   GestureDetector(
-                    onTap: () {},
+                    onTap: () {
+                      Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const NotificationScreen(),
+                        ),
+                      );
+                    },
                     child: Container(
                       width: 42,
                       height: 42,
@@ -263,20 +271,10 @@ class _HomeTabState extends State<HomeTab> {
                         color: cs.secondary.withOpacity(0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: GestureDetector(
-                        onTap: () {
-                          Navigator.pushReplacement(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const NotificationScreen(),
-                            ),
-                          );
-                        },
-                        child: Icon(
-                          Icons.notifications_outlined,
-                          color: cs.secondary,
-                          size: 22,
-                        ),
+                      child: Icon(
+                        Icons.notifications_outlined,
+                        color: cs.secondary,
+                        size: 22,
                       ),
                     ),
                   ),
@@ -350,9 +348,322 @@ class _HomeTabState extends State<HomeTab> {
               color: cs.onSurface.withOpacity(0.07),
             ),
 
-            // ── Product grid ──────────────────────────────────────────
+            // ── Scrollable Body ───────────────────────────────────────
             Expanded(
-              child: ProductGrid(category: _categoryValues[_selectedCategory]),
+              child: Consumer<AppProductProvider>(
+                builder: (context, provider, _) {
+                  if (provider.isLoading) {
+                    return _buildSkeletonLoader(context);
+                  }
+
+                  final allProducts = provider.products;
+
+                  final filteredProducts =
+                      _categoryValues[_selectedCategory] == null
+                      ? allProducts
+                      : allProducts
+                            .where(
+                              (p) =>
+                                  p.category.toLowerCase() ==
+                                  _categoryValues[_selectedCategory]!
+                                      .toLowerCase(),
+                            )
+                            .toList();
+
+                  final featuredProducts = allProducts
+                      .where((p) => p.isNew)
+                      .take(5)
+                      .toList();
+
+                  final trendingProducts = allProducts
+                      .where((p) => p.discountPrice != null)
+                      .take(6)
+                      .toList();
+
+                  final saleProducts = allProducts
+                      .where(
+                        (p) =>
+                            p.discountPrice != null &&
+                            p.discountPercentage >= 20,
+                      )
+                      .toList();
+
+                  return RefreshIndicator(
+                    color: cs.secondary,
+                    onRefresh: () async => provider.listenProducts(),
+                    child: CustomScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      slivers: [
+                        // ── Sale Banner ───────────────────────────────
+                        if (saleProducts.isNotEmpty)
+                          SliverToBoxAdapter(
+                            child: _SaleBannerCard(
+                              saleCount: saleProducts.length,
+                              onTap: () {
+                                // e.g. navigate to sale screen or filter
+                              },
+                            ),
+                          ),
+
+                        // ── Featured Products ─────────────────────────
+                        if (featuredProducts.isNotEmpty) ...[
+                          SliverToBoxAdapter(
+                            child: _SectionHeader(
+                              title: 'Featured',
+                              subtitle: 'New arrivals just for you',
+                              emoji: '✨',
+                              onSeeAll: () {},
+                            ),
+                          ),
+                          SliverToBoxAdapter(
+                            child: _FeaturedProductsRow(
+                              products: featuredProducts,
+                            ),
+                          ),
+                        ],
+
+                        // ── Trending Products ─────────────────────────
+                        if (trendingProducts.isNotEmpty) ...[
+                          SliverToBoxAdapter(
+                            child: _SectionHeader(
+                              title: 'Trending',
+                              subtitle: 'What everyone is buying',
+                              emoji: '🔥',
+                              onSeeAll: () {},
+                            ),
+                          ),
+                          SliverToBoxAdapter(
+                            child: _TrendingProductsRow(
+                              products: trendingProducts,
+                            ),
+                          ),
+                        ],
+
+                        // ── All / Filtered Products ───────────────────
+                        SliverToBoxAdapter(
+                          child: _SectionHeader(
+                            title: _selectedCategory == 0
+                                ? 'All Products'
+                                : _categories[_selectedCategory]['label']!,
+                            subtitle: '${filteredProducts.length} items',
+                            emoji: _categories[_selectedCategory]['emoji']!,
+                            onSeeAll: null,
+                          ),
+                        ),
+
+                        if (filteredProducts.isEmpty)
+                          SliverFillRemaining(
+                            child: _emptyState(
+                              cs,
+                              _categoryValues[_selectedCategory],
+                            ),
+                          )
+                        else
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                            sliver: SliverGrid(
+                              delegate: SliverChildBuilderDelegate(
+                                (_, i) =>
+                                    _ProductCard(product: filteredProducts[i]),
+                                childCount: filteredProducts.length,
+                              ),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount:
+                                        MediaQuery.of(context).size.width > 600
+                                        ? 3
+                                        : 2,
+                                    mainAxisSpacing: 16,
+                                    crossAxisSpacing: 16,
+                                    childAspectRatio: 0.68,
+                                  ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState(ColorScheme cs, String? category) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.inventory_2_outlined,
+            size: 60,
+            color: cs.onSurface.withOpacity(0.2),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            category == null ? 'No products yet' : 'No $category found',
+            style: TextStyle(
+              fontSize: 15,
+              color: cs.onSurface.withOpacity(0.5),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSkeletonLoader(BuildContext context) {
+    return GridView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: 6,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 14,
+        crossAxisSpacing: 14,
+        childAspectRatio: 0.68,
+      ),
+      itemBuilder: (_, __) => Container(
+        decoration: BoxDecoration(
+          color: Colors.grey.shade300,
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SALE BANNER CARD
+// ─────────────────────────────────────────────────────────────────────────────
+class _SaleBannerCard extends StatelessWidget {
+  final int saleCount;
+  final VoidCallback onTap;
+
+  const _SaleBannerCard({required this.saleCount, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        height: 110,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: LinearGradient(
+            colors: [cs.error, cs.error.withOpacity(0.75)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: cs.error.withOpacity(0.35),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            // Background decorative circles
+            Positioned(
+              right: -20,
+              top: -20,
+              child: Container(
+                width: 130,
+                height: 130,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withOpacity(0.08),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 40,
+              bottom: -30,
+              child: Container(
+                width: 80,
+                height: 80,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withOpacity(0.06),
+                ),
+              ),
+            ),
+
+            // Content
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.25),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'LIMITED TIME',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Big Sale is ON! 🎉',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Up to 50% off · $saleCount items on sale',
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.85),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'Shop Now',
+                      style: TextStyle(
+                        color: cs.error,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -362,8 +673,425 @@ class _HomeTabState extends State<HomeTab> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PRODUCT GRID
+// SECTION HEADER
 // ─────────────────────────────────────────────────────────────────────────────
+class _SectionHeader extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final String emoji;
+  final VoidCallback? onSeeAll;
+
+  const _SectionHeader({
+    required this.title,
+    required this.subtitle,
+    required this.emoji,
+    this.onSeeAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
+      child: Row(
+        children: [
+          Text(emoji, style: const TextStyle(fontSize: 18)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: cs.onSurface,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: cs.onSurface.withOpacity(0.45),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (onSeeAll != null)
+            GestureDetector(
+              onTap: onSeeAll,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: cs.secondary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'See all',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: cs.secondary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FEATURED PRODUCTS ROW (large horizontal cards)
+// ─────────────────────────────────────────────────────────────────────────────
+class _FeaturedProductsRow extends StatelessWidget {
+  final List<Product> products;
+
+  const _FeaturedProductsRow({required this.products});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 200,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: products.length,
+        itemBuilder: (context, i) {
+          final product = products[i];
+          final imageUrl = product.images.isNotEmpty ? product.images[0] : '';
+          final cs = Theme.of(context).colorScheme;
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+
+          return GestureDetector(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ProductDetailsScreen(
+                  product: product,
+                  initialSize: product.sizes.isNotEmpty
+                      ? product.sizes[0]
+                      : null,
+                  initialColor: product.colors.isNotEmpty
+                      ? product.colors[0]
+                      : null,
+                ),
+              ),
+            ),
+            child: Container(
+              width: 160,
+              margin: const EdgeInsets.only(right: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                color: cs.surface,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.25 : 0.07),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Stack(
+                children: [
+                  // Image fills entire card
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: imageUrl.isNotEmpty
+                        ? Image.network(
+                            imageUrl,
+                            width: double.infinity,
+                            height: double.infinity,
+                            fit: BoxFit.cover,
+                          )
+                        : Container(
+                            color: cs.surfaceContainerHighest,
+                            child: Icon(
+                              Icons.image_outlined,
+                              color: cs.onSurface.withOpacity(0.3),
+                            ),
+                          ),
+                  ),
+
+                  // Gradient overlay at bottom
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withOpacity(0.65),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0.45, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // NEW badge
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.primary,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Text(
+                        'NEW',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Product info at bottom
+                  Positioned(
+                    bottom: 12,
+                    left: 12,
+                    right: 12,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          product.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'NPR ${product.finalPrice.toStringAsFixed(0)}',
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.9),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TRENDING PRODUCTS ROW (compact horizontal cards with rank badge)
+// ─────────────────────────────────────────────────────────────────────────────
+class _TrendingProductsRow extends StatelessWidget {
+  final List<Product> products;
+
+  const _TrendingProductsRow({required this.products});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 130,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: products.length,
+        itemBuilder: (context, i) {
+          final product = products[i];
+          final imageUrl = product.images.isNotEmpty ? product.images[0] : '';
+          final cs = Theme.of(context).colorScheme;
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+
+          return GestureDetector(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ProductDetailsScreen(
+                  product: product,
+                  initialSize: product.sizes.isNotEmpty
+                      ? product.sizes[0]
+                      : null,
+                  initialColor: product.colors.isNotEmpty
+                      ? product.colors[0]
+                      : null,
+                ),
+              ),
+            ),
+            child: Container(
+              width: 260,
+              margin: const EdgeInsets.only(right: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                color: cs.surface,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.2 : 0.06),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  // Image
+                  Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: const BorderRadius.horizontal(
+                          left: Radius.circular(16),
+                        ),
+                        child: imageUrl.isNotEmpty
+                            ? Image.network(
+                                imageUrl,
+                                width: 100,
+                                height: double.infinity,
+                                fit: BoxFit.cover,
+                              )
+                            : Container(
+                                width: 100,
+                                color: cs.surfaceContainerHighest,
+                                child: Icon(
+                                  Icons.image_outlined,
+                                  color: cs.onSurface.withOpacity(0.3),
+                                ),
+                              ),
+                      ),
+                      // Rank badge
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: i == 0
+                                ? const Color(0xFFFFD700)
+                                : i == 1
+                                ? const Color(0xFFC0C0C0)
+                                : i == 2
+                                ? const Color(0xFFCD7F32)
+                                : cs.secondary,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: Text(
+                              '#${i + 1}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Info
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            product.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            product.category,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: cs.onSurface.withOpacity(0.45),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Text(
+                                'NPR ${product.finalPrice.toStringAsFixed(0)}',
+                                style: TextStyle(
+                                  color: cs.secondary,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              if (product.discountPrice != null) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: cs.error.withOpacity(0.1),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    '-${product.discountPercentage}%',
+                                    style: TextStyle(
+                                      color: cs.error,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PRODUCT GRID (kept as-is, now used via SliverGrid above)
+// ─────────────────────────────────────────────────────────────────────────────
+// The ProductGrid widget below is kept for backward-compatibility
+// but HomeTab now uses SliverGrid directly.
+
 class ProductGrid extends StatelessWidget {
   final String? category;
 
@@ -374,7 +1102,6 @@ class ProductGrid extends StatelessWidget {
     final provider = context.watch<AppProductProvider>();
     final cs = Theme.of(context).colorScheme;
     final size = MediaQuery.of(context).size;
-
     final isTablet = size.width > 600;
 
     if (provider.isLoading) {
@@ -412,7 +1139,6 @@ class ProductGrid extends StatelessWidget {
     );
   }
 
-  /// 🧊 EMPTY STATE
   Widget _emptyState(ColorScheme cs) {
     return Center(
       child: Column(
@@ -436,7 +1162,6 @@ class ProductGrid extends StatelessWidget {
     );
   }
 
-  /// 🔄 SKELETON LOADER
   Widget _buildSkeletonGrid(BuildContext context) {
     return GridView.builder(
       padding: const EdgeInsets.all(16),
@@ -458,7 +1183,7 @@ class ProductGrid extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PRODUCT CARD
+// PRODUCT CARD (unchanged from original)
 // ─────────────────────────────────────────────────────────────────────────────
 class _ProductCard extends StatefulWidget {
   final Product product;
@@ -480,7 +1205,6 @@ class _ProductCardState extends State<_ProductCard> {
 
     final product = widget.product;
 
-    // ✅ FIX: use provider inside build
     final wishlist = context.watch<WishlistProvider>();
     final isLiked = wishlist.isInWishlist(product);
 
@@ -504,7 +1228,6 @@ class _ProductCardState extends State<_ProductCard> {
           ),
         );
       },
-
       child: AnimatedScale(
         duration: const Duration(milliseconds: 120),
         scale: isPressed ? 0.97 : 1,
@@ -520,11 +1243,9 @@ class _ProductCardState extends State<_ProductCard> {
               ),
             ],
           ),
-
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              /// IMAGE
               Expanded(
                 flex: 5,
                 child: Stack(
@@ -548,8 +1269,6 @@ class _ProductCardState extends State<_ProductCard> {
                               ),
                             ),
                     ),
-
-                    /// ❤️ Wishlist (FIXED)
                     Positioned(
                       top: 8,
                       right: 8,
@@ -560,9 +1279,7 @@ class _ProductCardState extends State<_ProductCard> {
                         onTap: () {
                           HapticFeedback.lightImpact();
                           final wasLiked = isLiked;
-
                           wishlist.toggle(product);
-
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
@@ -583,14 +1300,12 @@ class _ProductCardState extends State<_ProductCard> {
                         },
                       ),
                     ),
-
                     if (product.isNew)
                       Positioned(
                         top: 8,
                         left: 8,
                         child: _badge("NEW", cs.primary),
                       ),
-
                     if (product.discountPrice != null)
                       Positioned(
                         bottom: 8,
@@ -603,8 +1318,6 @@ class _ProductCardState extends State<_ProductCard> {
                   ],
                 ),
               ),
-
-              /// INFO
               Expanded(
                 flex: 5,
                 child: Padding(
@@ -622,9 +1335,7 @@ class _ProductCardState extends State<_ProductCard> {
                           color: cs.onSurface,
                         ),
                       ),
-
                       const SizedBox(height: 4),
-
                       Text(
                         product.category,
                         style: TextStyle(
@@ -632,9 +1343,7 @@ class _ProductCardState extends State<_ProductCard> {
                           color: cs.onSurface.withOpacity(0.5),
                         ),
                       ),
-
                       const Spacer(),
-
                       Row(
                         children: [
                           Expanded(
@@ -647,7 +1356,6 @@ class _ProductCardState extends State<_ProductCard> {
                               ),
                             ),
                           ),
-
                           GestureDetector(
                             onTap: product.isInStock
                                 ? () {
@@ -698,7 +1406,6 @@ class _ProductCardState extends State<_ProductCard> {
     );
   }
 
-  /// 🔹 Better Wishlist Icon (UX UPGRADE)
   Widget _iconCircle(
     BuildContext context, {
     required IconData icon,

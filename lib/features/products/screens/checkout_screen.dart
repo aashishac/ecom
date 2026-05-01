@@ -1,9 +1,9 @@
-// 🔹 UI POLISHED (LOGIC UNCHANGED)
-
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:ecom_/core/store/address_store.dart';
 import 'package:ecom_/core/theme/app_theme.dart';
+import 'package:ecom_/features/orders/model/oder_items.dart';
+import 'package:ecom_/features/products/screens/order_sucess_screen.dart';
 import 'package:ecom_/providers/profile_provider.dart';
 import 'package:esewa_flutter_sdk/esewa_payment_success_result.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -33,7 +33,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final addressCtrl = TextEditingController();
 
   String? selectedCity;
-
   bool isLoading = false;
   String selectedPayment = "cod";
 
@@ -48,14 +47,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     0,
     (sum, item) => sum + (item['price'] * item['quantity']),
   );
-
   double get deliveryFee => subtotal > 1000 ? 0 : 100;
   double get discount => subtotal > 2000 ? 100 : 0;
   double get finalTotal => subtotal + deliveryFee - discount;
 
-  //forsavingaddress
+  bool _isInitialized = false;
+  OrderData? myOrderData;
 
-  // Load saved address
   @override
   void initState() {
     super.initState();
@@ -64,9 +62,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   void _loadAddress() async {
     await AddressStore.load();
-
     if (!mounted) return;
-
     if (AddressStore.hasData) {
       setState(() {
         nameCtrl.text = AddressStore.name ?? '';
@@ -77,25 +73,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  bool _isInitialized = false;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-
     if (_isInitialized) return;
-
     final profile = context.read<ProfileProvider>();
-
     nameCtrl.text = profile.name;
     phoneCtrl.text = profile.phone;
     addressCtrl.text = profile.address;
-
     _isInitialized = true;
   }
 
   void _autoFill() {
     if (!AddressStore.hasData) return;
-
     setState(() {
       nameCtrl.text = AddressStore.name ?? '';
       phoneCtrl.text = AddressStore.phone ?? '';
@@ -105,12 +95,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   @override
+  void dispose() {
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    addressCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         leading: GestureDetector(
           onTap: () => Navigator.pop(context),
-          child: Icon(Icons.arrow_back_ios_new, size: 18),
+          child: const Icon(Icons.arrow_back_ios_new, size: 18),
         ),
         centerTitle: true,
         elevation: 0,
@@ -119,7 +117,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
         ),
       ),
-
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
         child: Column(
@@ -127,25 +124,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           children: [
             _sectionTitle("Shipping Details"),
             _addressCard(),
-
             const SizedBox(height: 24),
-
             _sectionTitle("Payment Method"),
             _paymentSection(),
-
             const SizedBox(height: 24),
-
             _sectionTitle("Order Summary"),
             _orderSummary(),
           ],
         ),
       ),
-
       bottomNavigationBar: _bottomBar(),
     );
   }
 
-  // 🔤 TITLE
   Widget _sectionTitle(String title) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -160,10 +151,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // 📍 ADDRESS CARD
   Widget _addressCard() {
-    // final theme = Theme.of(context);
-
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -182,9 +170,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            /// 🔥 Saved Address Header
             const SizedBox(height: 10),
-
             _input("Full Name", nameCtrl, Icons.person),
             _input("Phone Number", phoneCtrl, Icons.phone),
             _input("Full Address", addressCtrl, Icons.location_on),
@@ -202,9 +188,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.history, size: 18),
+                        const Icon(Icons.history, size: 18),
                         const SizedBox(width: 6),
-                        Text(
+                        const Text(
                           "Use Saved Address",
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
@@ -216,23 +202,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ),
                 ),
               ),
-            // Row(
-            //   mainAxisAlignment: MainAxisAlignment.end,
-            //   children: [
-            //     TextButton.icon(
-            //       style: TextButton.styleFrom(
-            //         foregroundColor: theme.textTheme.bodySmall?.color,
-            //         textStyle: theme.textTheme.titleLarge,
-            //       ),
-            //       onPressed: _autoFillFromProfile,
-            //       icon: Icon(Icons.auto_fix_high, size: 16),
-            //       label: const Text(
-            //         "Use saved address",
-            //         style: TextStyle(fontSize: 12),
-            //       ),
-            //     ),
-            //   ],
-            // ),
           ],
         ),
       ),
@@ -256,37 +225,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             color: _cs.onSurface.withOpacity(0.6),
             fontSize: 13,
           ),
-
           prefixIcon: Icon(icon, size: 20),
-
           filled: true,
           fillColor: _isDark
               ? Colors.white.withOpacity(0.04)
               : _cs.surfaceContainerHighest,
-
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,
             vertical: 16,
           ),
-
-          // 👇 Clean rounded look
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide.none,
           ),
-
-          // 👇 Focus glow effect
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: _cs.primary, width: 1.4),
           ),
-
-          // 👇 Subtle error style
           errorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: _cs.error, width: 1.2),
           ),
-
           focusedErrorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: _cs.error, width: 1.4),
@@ -296,63 +255,48 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // 🏙 CITY
   Widget _cityDropdown() {
     final cities = ["Kathmandu", "Bhaktapur", "Lalitpur"];
-
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: DropdownButtonFormField<String>(
         value: selectedCity,
         isExpanded: true,
-
         dropdownColor: _cs.surface,
-
         style: TextStyle(
           color: _cs.onSurface,
           fontSize: 14,
           fontWeight: FontWeight.w500,
         ),
-
         items: cities
             .map((c) => DropdownMenuItem(value: c, child: Text(c)))
             .toList(),
-
         onChanged: (v) => setState(() => selectedCity = v),
-
         validator: (v) => v == null ? "Select city" : null,
-
         icon: Icon(Icons.keyboard_arrow_down, color: _cs.primary),
-
         decoration: InputDecoration(
           labelText: "City",
           labelStyle: TextStyle(
             color: _cs.onSurface.withOpacity(0.6),
             fontSize: 13,
           ),
-
-          prefixIcon: Icon(Icons.location_city, size: 20),
-
+          prefixIcon: const Icon(Icons.location_city, size: 20),
           filled: true,
           fillColor: _isDark
               ? Colors.white.withOpacity(0.04)
               : _cs.surfaceContainerHighest,
-
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,
             vertical: 16,
           ),
-
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide.none,
           ),
-
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: _cs.primary, width: 1.4),
           ),
-
           errorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: BorderSide(color: _cs.error, width: 1.2),
@@ -362,7 +306,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // 💳 PAYMENT
   Widget _paymentSection() {
     return Column(
       children: [
@@ -379,7 +322,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     String? image,
   }) {
     final selected = selectedPayment == value;
-
     return GestureDetector(
       onTap: () => setState(() => selectedPayment = value),
       child: AnimatedContainer(
@@ -402,9 +344,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             image != null
                 ? Image.asset(image, width: 34)
                 : Icon(icon, size: 20),
-
             const SizedBox(width: 12),
-
             Expanded(
               child: Text(
                 title,
@@ -414,7 +354,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               ),
             ),
-
             if (selected) const Icon(Icons.check_circle, color: Colors.green),
           ],
         ),
@@ -422,7 +361,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // 🧾 SUMMARY
   Widget _orderSummary() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -479,7 +417,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // 🔥 BOTTOM CTA
   Widget _bottomBar() {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
@@ -515,26 +452,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // 🚀 LOGIC UNCHANGED (same as yours)
-  // 🔹 ONLY IMPORTANT PART SHOWN (UPDATED _placeOrder)
-
+  // ─────────────────────────────────────────────
+  // 🚀 PLACE ORDER
+  // ─────────────────────────────────────────────
   void _placeOrder() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => isLoading = true);
 
-    try {
-      /// =========================
-      /// ✅ SAVE ADDRESS
-      /// =========================
-      final profile = context.read<ProfileProvider>();
+    // ✅ Must be outside try so eSewa lambda can access it
+    List<Map<String, dynamic>> enrichedItems = [];
 
+    try {
+      // ✅ Save address
+      final profile = context.read<ProfileProvider>();
       await profile.updateProfile(
         newName: nameCtrl.text,
         newPhone: phoneCtrl.text,
         newAddress: addressCtrl.text,
       );
-
       AddressStore.save(
         name: nameCtrl.text,
         phone: phoneCtrl.text,
@@ -542,28 +478,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         city: selectedCity ?? '',
       );
 
-      /// =========================
-      /// ✅ CLEAN ITEMS FIRST (IMPORTANT)
-      /// =========================
-      final enrichedItems = widget.items.map((item) {
+      // ✅ Enrich items
+      enrichedItems = widget.items.map((item) {
         final size =
             item["size"] ??
             item["selectedSize"] ??
             item["variant"]?["size"] ??
             "";
-
         final color =
             item["color"] ??
             item["selectedColor"] ??
             item["variant"]?["color"] ??
             "";
-
         final colorHex =
             item["colorHex"] ??
             item["selectedColorHex"] ??
             item["variant"]?["colorHex"] ??
             "";
-
         return {
           ...item,
           "size": size.toString(),
@@ -572,22 +503,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         };
       }).toList();
 
-      /// =========================
-      /// 🔍 DEBUG (optional)
-      /// =========================
       for (var i in enrichedItems) {
-        print("🧾 ITEM => ${i['name']}");
-        print("   size: ${i['size']}");
-        print("   color: ${i['color']}");
+        print("🧾 ${i['name']} | size: ${i['size']} | color: ${i['color']}");
       }
-
-      /// =========================
-      /// 💳 PAYMENT LOGIC
-      /// =========================
-
-      /// ✅ CASH ON DELIVERY
+      final user = FirebaseAuth.instance.currentUser;
+      print("👤 Current user: ${user?.uid}");
+      print("📦 enrichedItems count: ${enrichedItems.length}");
+      print("💰 finalTotal: $finalTotal");
+      print(
+        "📍 address: ${nameCtrl.text}, ${phoneCtrl.text}, ${addressCtrl.text}, $selectedCity",
+      );
+      // ─── COD ───
       if (selectedPayment == "cod") {
-        await OrderService.placeOrder(
+        final orderId = await OrderService.placeOrder(
           enrichedItems,
           finalTotal,
           {
@@ -601,14 +529,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         );
 
         await _deductStock(enrichedItems);
-
-        _success();
+        _navigateToSuccess(orderId: orderId ?? '');
         return;
       }
 
-      /// =========================
-      /// 💰 ESEWA
-      /// =========================
+      // ─── ESEWA ───
       EsewaFlutterSdk.initPayment(
         esewaConfig: EsewaConfig(
           environment: Environment.test,
@@ -618,19 +543,30 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         esewaPayment: EsewaPayment(
           productId: DateTime.now().millisecondsSinceEpoch.toString(),
           productName: "Order Payment",
-          productPrice: finalTotal.toInt().toString(),
+          productPrice: finalTotal.toStringAsFixed(2), // ✅ "150.00" format
         ),
         onPaymentSuccess: (data) async {
+          print("✅ eSewa success refId: ${data.refId}");
+          print("✅ eSewa data: $data");
+
           final verified = await _verifyTransaction(data);
+          print("✅ Verified: $verified");
 
           if (!verified) {
+            if (!mounted) return;
             setState(() => isLoading = false);
-            _showError("Payment verification failed");
+            _showRetryDialog(
+              title: "Verification Failed",
+              message:
+                  "We couldn't verify your eSewa payment. Please try again.",
+              icon: Icons.verified_user_outlined,
+              iconColor: Colors.redAccent,
+            );
             return;
           }
 
-          await OrderService.placeOrder(
-            enrichedItems,
+          final orderId = await OrderService.placeOrder(
+            enrichedItems, // ✅ accessible — declared outside try
             finalTotal,
             {
               'name': nameCtrl.text,
@@ -643,28 +579,50 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           );
 
           await _deductStock(enrichedItems);
-
-          _success();
+          _navigateToSuccess(orderId: orderId ?? '');
         },
-        onPaymentFailure: (_) {
+        onPaymentFailure: (data) {
+          print("❌ eSewa failure: $data");
+          if (!mounted) return;
           setState(() => isLoading = false);
-          _showError("Payment Failed");
+          _showRetryDialog(
+            title: "Payment Failed",
+            message:
+                "Your eSewa payment could not be processed. Please try again later.",
+            icon: Icons.error_outline_rounded,
+            iconColor: Colors.redAccent,
+          );
         },
-        onPaymentCancellation: (_) {
+        onPaymentCancellation: (data) {
+          print("❌ eSewa cancelled: $data");
+          if (!mounted) return;
           setState(() => isLoading = false);
-          _showError("Payment Cancelled");
+          _showRetryDialog(
+            title: "Payment Cancelled",
+            message:
+                "You cancelled the eSewa payment. You can retry or choose Cash on Delivery.",
+            icon: Icons.cancel_outlined,
+            iconColor: Colors.orange,
+          );
         },
       );
     } catch (e) {
+      print("🔥 placeOrder error: $e");
+      if (!mounted) return;
       setState(() => isLoading = false);
       _showError(e.toString());
     }
   }
 
+  // ─────────────────────────────────────────────
+  // ✅ VERIFY ESEWA TRANSACTION
+  // ─────────────────────────────────────────────
   Future<bool> _verifyTransaction(EsewaPaymentSuccessResult result) async {
     try {
       final url =
-          "https://rc.esewa.com.np/mobile/transaction?txnRefId=${result.refId}";
+          "https://rc-epay.esewa.com.np/api/epay/transaction/status/?product_code=EPAYTEST&total_amount=${finalTotal.toStringAsFixed(2)}&transaction_uuid=${result.refId}";
+
+      print("🔍 Verifying: $url");
 
       final response = await http.get(
         Uri.parse(url),
@@ -675,21 +633,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         },
       );
 
+      print("🔍 Verify status: ${response.statusCode}");
+      print("🔍 Verify body: ${response.body}");
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
+        // New API returns object, not array
+        final status = data is List
+            ? (data[0]?['transactionDetails']?['status'] ?? "FAILED")
+            : (data['status'] ??
+                  data['transactionDetails']?['status'] ??
+                  "FAILED");
 
-        /// 🔥 SAFE PARSING (avoid crashes)
-        final status = data[0]?['transactionDetails']?['status'] ?? "FAILED";
-
-        return status == "COMPLETE";
+        print("🔍 Transaction status: $status");
+        return status == "COMPLETE" || status == "complete";
       }
-
       return false;
     } catch (e) {
+      print("🔥 Verify error: $e");
       return false;
     }
   }
 
+  // ─────────────────────────────────────────────
+  // 🧹 CLEAR CART
+  // ─────────────────────────────────────────────
   Future<void> _clearCart() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -700,57 +668,51 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         .collection('cart');
 
     final snapshot = await cartRef.get();
-
     for (var doc in snapshot.docs) {
       await doc.reference.delete();
     }
-
-    print("🧹 Cart cleared after checkout");
+    print("🧹 Cart cleared");
   }
 
-  void _success() async {
+  // ─────────────────────────────────────────────
+  // 🎉 NAVIGATE TO SUCCESS
+  // ─────────────────────────────────────────────
+  void _navigateToSuccess({required String orderId}) async {
     if (!mounted) return;
 
-    /// 🔥 CLEAR CART FIRST
     await _clearCart();
 
+    if (!mounted) return;
     setState(() => isLoading = false);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.all(12),
-        backgroundColor: Colors.green,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        content: Row(
-          children: const [
-            Icon(Icons.check_circle, color: Colors.white, size: 18),
-            SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                "Order placed successfully",
-                style: TextStyle(color: Colors.white),
-              ),
-            ),
-          ],
-        ),
-        duration: const Duration(seconds: 2),
-      ),
+    // ✅ Build OrderData here directly — no more null check
+    final order = OrderData(
+      id: orderId,
+      items: widget.items,
+      address: {
+        'name': nameCtrl.text,
+        'phone': phoneCtrl.text,
+        'address': addressCtrl.text,
+        'city': selectedCity ?? '',
+      },
+      total: finalTotal,
+      createdAt: DateTime.now(),
+      isPaid: selectedPayment == "esewa",
+      status: "pending",
     );
 
-    /// 🔥 GO TO CART PAGE (EMPTY STATE)
-    Future.delayed(const Duration(milliseconds: 500), () {
-      if (!mounted) return;
-
-      Navigator.pop(context);
-    });
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => OrderSuccessScreen(order: order)),
+    );
   }
 
+  // ─────────────────────────────────────────────
+  // ❌ ERROR SNACKBAR
+  // ─────────────────────────────────────────────
   void _showError(String msg) {
     if (!mounted) return;
-
     setState(() => isLoading = false);
-
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
@@ -771,43 +733,144 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
+  // ─────────────────────────────────────────────
+  // 🔁 RETRY DIALOG
+  // ─────────────────────────────────────────────
+  void _showRetryDialog({
+    required String title,
+    required String message,
+    required IconData icon,
+    required Color iconColor,
+  }) {
+    if (!mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: iconColor.withOpacity(0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: iconColor, size: 36),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withOpacity(0.6),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        setState(() => selectedPayment = "cod");
+                      },
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      child: const Text(
+                        "Use COD",
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _placeOrder();
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.accentColor,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      child: const Text(
+                        "Try Again",
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ─────────────────────────────────────────────
+  // 📦 DEDUCT STOCK
+  // ─────────────────────────────────────────────
   Future<void> _deductStock(List items) async {
     final firestore = FirebaseFirestore.instance;
 
     for (var item in items) {
       final productId = item['productId']?.toString().trim();
-
-      // 🔍 Debug: print entire item to see what's coming in
-      print("🛒 ITEM DATA: $item");
-
       if (productId == null || productId.isEmpty) {
-        print("❌ Skipping — productId is null/empty");
+        print("❌ Skipping — productId null/empty");
         continue;
       }
 
       final int quantity = (item['quantity'] as num?)?.toInt() ?? 1;
-      print("➡️ Deducting $quantity from product: $productId");
-
       final productRef = firestore.collection('products').doc(productId);
 
       try {
         await firestore.runTransaction((tx) async {
           final snapshot = await tx.get(productRef);
-
           if (!snapshot.exists) {
-            print("❌ Product doc not found in Firestore: $productId");
+            print("❌ Product not found: $productId");
             return;
           }
-
           final currentStock = (snapshot['stock'] ?? 0) as num;
           final newStock = (currentStock.toInt() - quantity).clamp(0, 999999);
-
           tx.update(productRef, {'stock': newStock, 'isInStock': newStock > 0});
-
           print("✅ $productId: $currentStock → $newStock");
         });
       } catch (e) {
-        print("🔥 Transaction failed for $productId: $e");
+        print("🔥 Stock deduct failed for $productId: $e");
       }
     }
   }

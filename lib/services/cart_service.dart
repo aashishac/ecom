@@ -3,19 +3,19 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../features/products/models/product_model.dart';
 
 class CartService {
-  // ── Safe email for Firestore doc ID ──────────────────────────────────────
+  // ── Safe email helper (kept for legacy use elsewhere) ─────────────────────
   static String safeEmail(String email) =>
       email.replaceAll('.', '_').replaceAll('@', '_at_');
 
-  // ── Cart reference ────────────────────────────────────────────────────────
+  // ── Cart reference — ALWAYS uses uid ─────────────────────────────────────
   static CollectionReference cartRef() {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null || user.email == null) {
-      throw Exception('User not logged in');
-    }
+    if (user == null) throw Exception('User not logged in');
+
+    // ✅ uid works for ALL login methods: phone, Google, email
     return FirebaseFirestore.instance
         .collection('users')
-        .doc(safeEmail(user.email!))
+        .doc(user.uid)
         .collection('cart');
   }
 
@@ -29,7 +29,8 @@ class CartService {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    final cartRef = FirebaseFirestore.instance
+    // ✅ now consistent with cartRef()
+    final ref = FirebaseFirestore.instance
         .collection('users')
         .doc(user.uid)
         .collection('cart');
@@ -38,29 +39,23 @@ class CartService {
     final safeColor = (color != null && color.isNotEmpty) ? color : "default";
 
     final productId = product.id;
-
     if (productId.isEmpty) {
       print("❌ PRODUCT ID NULL");
       return;
     }
 
-    /// 🔥 CLEAN FUNCTION
-    String clean(String value) {
-      return value.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
-    }
+    String clean(String value) =>
+        value.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
 
     final docId = "${productId}_${clean(safeSize)}_${clean(safeColor)}";
-
-    final docRef = cartRef.doc(docId);
+    final docRef = ref.doc(docId);
 
     print("🛒 docId: $docId");
 
     try {
       final doc = await docRef.get();
-
       if (doc.exists) {
         final currentQty = (doc['quantity'] ?? 1) as int;
-
         await docRef.update({'quantity': currentQty + quantity});
       } else {
         await docRef.set({
@@ -75,7 +70,7 @@ class CartService {
         });
       }
     } catch (e) {
-      print("🔥 ERROR: $e");
+      print("🔥 addToCart ERROR: $e");
     }
   }
 

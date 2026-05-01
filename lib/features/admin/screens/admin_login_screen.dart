@@ -1,6 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'admin_dashboard.dart';
 
 class AdminLoginScreen extends StatefulWidget {
   const AdminLoginScreen({super.key});
@@ -21,7 +20,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   static const _white = Colors.white;
   static const _white54 = Colors.white54;
 
-  final List<String> adminEmails = ["adhikarijanak234@gmail.com"];
+  final List<String> adminEmails = ["acaashish08@gmail.com"];
 
   Future<void> login() async {
     setState(() => loading = true);
@@ -34,22 +33,19 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
       final user = credential.user;
 
-      if (user != null) {
-        if (!adminEmails.contains(user.email)) {
-          await FirebaseAuth.instance.signOut();
-          _showError("You are not an admin");
-          setState(() => loading = false);
-          return;
-        }
-
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const AdminDashboard()),
-        );
+      if (user != null && !adminEmails.contains(user.email?.toLowerCase())) {
+        await FirebaseAuth.instance.signOut();
+        if (!mounted) return;
+        _showError("You are not an admin");
       }
+
+      // ✅ DO NOTHING HERE — AuthGate's StreamBuilder will automatically
+      // navigate to AdminDashboard when Firebase auth state changes
     } catch (e) {
+      if (!mounted) return;
       _showError(e.toString());
-      setState(() => loading = false);
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
 
